@@ -12,12 +12,12 @@ Lists problems and what to check next. It reads over SSH and changes no server f
 gusnips-infra log-policy /etc/infrakit/log-policy.json
 ```
 
-Prints configuration text, warnings and the reloads you would need. It installs nothing. See [server inspection and installation plans](docs/cli.md), [log policies and the guarded PM2 parser fix](docs/log-policies.md), or [disk watch and certificate sync](docs/ops-jobs.md) for configuration and commands.
+Prints configuration text, warnings and the reloads you would need. It installs nothing. See [server inspection and installation plans](docs/cli.md), [log policies and the guarded PM2 parser fix](docs/log-policies.md), [disk watch and certificate sync](docs/ops-jobs.md), or [pgBackRest verify, restore drill and receipt check](docs/pgbackrest-verify.md) for configuration and commands.
 
 ## Install the package
 
 ```sh
-npm install --global @gusnips/infra@0.1.7
+npm install --global @gusnips/infra@0.1.8
 ```
 
 The CLI needs Node.js in PATH and has no JavaScript runtime dependencies. Publishing or installing the package does not schedule a job or restart a service. `gusnips-infra install` only prints a plan; its `--apply` is refused before SSH. The PM2 parser command has its own explicit `--apply`, which changes only a reviewed local module source file and never calls PM2.
@@ -32,7 +32,7 @@ A verified run prints `Offsite verified:` with the snapshot name, file count and
 
 Disk watch sends warning and recovery mail for space and inode limits. Certificate sync checks a Caddy certificate pair, copies it into existing PostgreSQL files, reloads PostgreSQL and verifies the served fingerprint. It never restarts a container. Both need private configuration and separate scheduling; see [the job guide](docs/ops-jobs.md).
 
-There is no automatic installer or restore automation. Inspection reads local backup receipts, not current remote object availability. Inspection's certificate checks read expiry from files, not the certificate served to clients, hostname coverage or trust chains. A local mail-test confirmation does not prove provider delivery history. Set `sudo: true` in a private manifest for root-private inspection reads; the CLI uses `sudo -n`, carries only `SSH_CONNECTION` into the read-only probe, never asks for a password and never changes permissions. The fixed sudo command also permits the SSH account's protected 0600 data files. Backup data must match the declared `ownerUid`. These read-only checks do not relax job config or writable-state ownership rules.
+There is no automatic installer. The only restore automation is the pgBackRest drill, which runs on a throwaway cloud instance, never on the database host. Inspection reads local backup receipts, not current remote object availability. Inspection's certificate checks read expiry from files, not the certificate served to clients, hostname coverage or trust chains. A local mail-test confirmation does not prove provider delivery history. Set `sudo: true` in a private manifest for root-private inspection reads; the CLI uses `sudo -n`, carries only `SSH_CONNECTION` into the read-only probe, never asks for a password and never changes permissions. The fixed sudo command also permits the SSH account's protected 0600 data files. Backup data must match the declared `ownerUid`. These read-only checks do not relax job config or writable-state ownership rules.
 
 ## Before the first run
 
@@ -291,6 +291,8 @@ bun tests/log-policy.test.ts /absolute/pm2-logrotate/package /absolute/pmx/packa
 bash tests/diskwatch.test.sh
 bash tests/cert-sync.test.sh
 bash tests/heartbeat.test.sh
+bash tests/pgbackrest-verify.test.sh
+bash tests/pgbackrest-receipts.test.sh
 bash tests/backup-sync.test.sh
 bash tests/backup-encryption.test.sh
 bun run check

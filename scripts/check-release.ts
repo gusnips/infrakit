@@ -30,6 +30,7 @@ const jobs = [
   "heartbeat",
   "diskwatch",
   "cert-sync",
+  "pgbackrest-receipts",
 ];
 const required = [
   "package.json",
@@ -39,8 +40,10 @@ const required = [
   "docs/cli.md",
   "docs/log-policies.md",
   "docs/ops-jobs.md",
+  "docs/pgbackrest-verify.md",
   "jobs/lib.sh",
   "jobs/inspect.sh",
+  "jobs/pgbackrest-verify.sh",
   ...jobs.map((name) => `jobs/${name}.sh`),
   ...compiled.map((name) => `dist/${name}`),
 ];
@@ -220,8 +223,24 @@ try {
       `${name}.sh has no usable packaged help. Fix the job help.`,
     );
   }
+  // The instance runner ships alone as user data, so it must not need lib.sh.
+  const runner = join(packageRoot, "jobs/pgbackrest-verify.sh");
+  assert.equal(
+    (await lstat(runner)).mode & 0o111,
+    0o111,
+    "pgbackrest-verify.sh is not executable. Set its execute bits before packing.",
+  );
+  const runnerText = await readFile(runner, "utf8");
+  assert(
+    !runnerText.includes('lib.sh"') && Buffer.byteLength(runnerText) <= 16384,
+    "pgbackrest-verify.sh must stand alone and stay within 16 KiB of user data.",
+  );
+  assert(
+    run("bash", [runner, "--help"]).includes("Usage:"),
+    "pgbackrest-verify.sh has no usable packaged help. Fix the job help.",
+  );
   console.log(
-    `Packed ${source.name}@${source.version}: six compiled CLI modules, six executable jobs, two shell helpers and public docs. Node and job help passed; no extra files or credential signatures found. Nothing was published.`,
+    `Packed ${source.name}@${source.version}: six compiled CLI modules, seven executable jobs, one instance runner, two shell helpers and public docs. Node and job help passed; no extra files or credential signatures found. Nothing was published.`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });
