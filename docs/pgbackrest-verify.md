@@ -55,7 +55,9 @@ The config is Bash, written by cloud-init as a root-only file:
 | `SPARE_GB`              | `150`             | Free space the drill keeps beyond the data and its WAL.             |
 
 The passphrase is read from SSM into a private file on the instance's `/run` memory disk. It never
-enters a command line or the console output. pgBackRest prints it as `<redacted>`.
+enters a command line or the console output. pgBackRest prints it as `<redacted>`. Each step
+writes a private log there and prints its last 15 lines to the console, without the drill's
+`Mock authentication nonce` line from `pg_controldata`.
 
 ### A user data wrapper
 
@@ -194,6 +196,7 @@ bash tests/pgbackrest-receipts.test.sh
 
 The first sources the runner for its functions and feeds its verify reading planted faults: a WAL
 gap, bad files, a missing status, a warning, an empty repository. It also checks WAL segment names
-across log files. The second runs the receipt check against a local rclone remote, a fake Docker
-and a fake mail sender, with a passing setup as the positive control. Neither installs anything,
-calls a cloud API or sends mail. Neither proves a cloud run; the first scheduled run is that proof.
+across log files, and that a step keeps the nonce in its log but off the console. The second runs
+the receipt check against a local rclone remote, a fake Docker and a fake mail sender, with a
+passing setup as the positive control. Neither installs anything, calls a cloud API or sends mail.
+Neither proves a cloud run; the first scheduled run is that proof.
