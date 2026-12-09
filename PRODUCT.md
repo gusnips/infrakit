@@ -12,6 +12,8 @@ Log policies print Docker, journald, ops-log and PM2 settings for review. A sepa
 
 Bash jobs collect database dumps, host or container Redis snapshots and explicitly listed files. They encrypt them with age by default, or upload the original bytes when `BACKUP_ENCRYPTION=none` is set explicitly. Both modes check a fresh download on S3 or Cloudflare R2 before recording an offsite backup. `backup-sync.sh` copies existing backup files between providers and checks their bytes without deleting files or changing the original receipts. SMTP alerts and outside heartbeat pings use private configuration files. A host ping can require a recent verified backup proof.
 
+For pgBackRest on S3, a standalone runner starts on a throwaway cloud instance in the bucket's region. It verifies every backup and WAL file, or restores to a point in time and reads every table, then writes a JSON receipt and powers off. A daily check on the database host mails when a receipt is missing or failed, or when backups, archived WAL or logical dumps are older than their limits.
+
 Disk watch checks space, inodes and a separate boot filesystem, then sends mail when warning or critical levels change or a disk recovers. Certificate sync checks a Caddy pair, updates existing PostgreSQL certificate files in place, reloads PostgreSQL and verifies its served fingerprint. If a write or verification fails, the job tries to restore the previous files and proof. It keeps recovery data when it cannot confirm that restore. The job takes the existing shared deploy lock without creating or changing it.
 
 ## How people use it
@@ -26,7 +28,7 @@ Run `gusnips-infra inspect ops@server.example.net` to read the host baseline and
 - Retention only touches snapshots this job created and verified. Other scripts' backups stay untouched.
 - Inspection checks local read-back receipts, not current remote objects. Inspection's certificate expiry comes from files, not served TLS. The separate certificate-sync job checks the served fingerprint, not a complete trust chain. Mail confirmation is a local operator record, not provider delivery history.
 - Rendering log limits installs nothing. Reloads and container recreates need separate review and approval. The source-only PM2 parser fix does not prove the running module reloaded.
-- A PostgreSQL dump is not its write-ahead log. There is no point-in-time recovery, restore automation or automatic server installation.
+- A PostgreSQL dump is not its write-ahead log. These jobs do not restore dumps, and nothing installs a server for you. The pgBackRest drill restores to a point in time, only on a throwaway instance, and keeps nothing afterwards.
 - Publishing the package changes no server. Operators choose when to install and schedule it.
 
 ## Voice

@@ -1,6 +1,6 @@
 {
   "name": "@gusnips/infra",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Server checks, log policies, verified backups, disk alerts and certificate sync",
   "type": "module",
   "license": "MIT",
