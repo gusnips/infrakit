@@ -76,4 +76,10 @@ expect blank "$WORK/blank.log" 'verify status is missing' >/dev/null
 [[ $(wal_next 0000000100001B9E000000D2 256) == 0000000100001B9E000000D3 ]] || fail 'WAL step within a log file.'
 [[ $(wal_next 0000000100001B9E000000FF 256) == 0000000100001B9F00000000 ]] || fail 'WAL step across log files.'
 [[ $(wal_next 00000002000000000000003F 64) == 000000020000000100000000 ]] || fail 'WAL step with 64 MiB segments.'
+
+# A step prints its log's tail, which reaches the EC2 console: pg_controldata's auth nonce must not.
+RUN=$WORK DEADLINE=$(($(date +%s) + 600))
+out=$(step control printf 'Mock authentication nonce:  %s\nBytes per WAL segment:  16777216\n' 5f3c)
+[[ $out == *'Bytes per WAL segment'* && $out != *nonce* ]] || fail "A step printed the nonce or lost its tail: $out"
+grep -q '^Mock authentication nonce: .*5f3c$' "$WORK/control.log" || fail 'A step dropped the nonce from its private log.'
 printf 'pgbackrest-verify checks passed\n'

@@ -29,14 +29,14 @@ left() { echo $((DEADLINE - $(date +%s))); }
 step() { # <name> <command...>: run under the deadline, output in a private log
     STEP=$1
     shift
-    local rc=0
+    local rc=0 out=$RUN/$STEP.log
     (($(left) > 60)) || die "No time left for $STEP. $SLOW"
     log "Step $STEP."
-    timeout -k 60 "$(left)" "$@" >>"$RUN/$STEP.log" 2>&1 || rc=$?
-    tail -n 15 "$RUN/$STEP.log"
-    ((rc == 0)) && return 0
+    timeout -k 60 "$(left)" "$@" >>"$out" 2>&1 || rc=$?
+    sed /nonce/d "$out" | tail -n 15
+    ((rc)) || return 0
     ((rc != 124)) || die "$STEP ran out of time. $SLOW"
-    die "$STEP failed (exit $rc): $(grep -m1 -E 'ERROR|FATAL|rror' "$RUN/$STEP.log" | cut -c1-300)"
+    die "$STEP failed (exit $rc): $(grep -m1 -E 'ERROR|FATAL|rror' "$out" | cut -c1-300)"
 }
 
 # pgBackRest verify exits 0 even with bad files: this reads its output and prints key=value lines.
