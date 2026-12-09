@@ -109,7 +109,7 @@ verify_mode() {
 }
 
 drill_mode() {
-    local disk uid gid label size start max target t0 per need avail wal reached state line name
+    local disk uid gid label size start max target t0 per need avail wal reached state line name get
     STEP=disk
     disk=$(lsblk -dpno NAME,MODEL | awk '/Instance Storage/ {print $1; exit}')
     [[ -n $disk ]] || die 'No local NVMe instance store found. Use an instance type with local NVMe disks.'
@@ -141,11 +141,12 @@ drill_mode() {
     step restore "${PGBR[@]}" --pg1-path=/drill/pgdata --set="$label" --type=time --target="$target" \
         --target-action=pause --archive-mode=off --tablespace-map-all=/drill/tablespaces restore
     factn restore_seconds $(($(date +%s) - t0))
-    chown -R "$uid:$gid" /drill/pgdata /drill/run /drill/conf
+    chown -R "$uid:$gid" /drill/pgdata /drill/run
     [[ ! -d /drill/tablespaces ]] || chown -R "$uid:$gid" /drill/tablespaces
     step control docker run --rm --network none -v /drill:/drill --entrypoint pg_controldata "$IMAGE" /drill/pgdata
     per=$((4294967296 / $(awk -F': *' '/^Bytes per WAL segment/ {print $2}' "$RUN/control.log")))
-    if awk -F': *' '/^Data page checksum version/ {exit !($2 > 0)}' "$RUN/control.log"; then fact data_checksums on; else fact data_checksums off; fi
+    if awk -F': *' '/^Data page checksum version/ {exit !($2 > 0)}' "$RUN/control.log"; then fact data_checksums on
+    else fact data_checksums 'off: restore checks prove the bytes, the read proves tables open'; fi
 
     STEP=wal
     max=$("${PGBR[@]}" info --output=json | jq -r '.[0].archive | last | .max')
@@ -153,11 +154,12 @@ drill_mode() {
     while [[ $wal != "$max" ]]; do printf '%s\n' "$wal"; wal=$(wal_next "$wal" "$per"); done >"$RUN/wal.list"
     printf '%s\n' "$max" >>"$RUN/wal.list"
     # archive-get needs the restored pg_control, so WAL comes only now.
+    get=("${PGBR[@]}" --pg1-path=/drill/pgdata --log-level-console=warn archive-get)
     # shellcheck disable=SC2016
-    step wal-get bash -c 'list=$1 jobs=$2; shift 2; xargs -P "$jobs" -I{} "$@" archive-get {} /drill/wal/{} <"$list" || true' \
-        _ "$RUN/wal.list" "$PROCESS_MAX" "${PGBR[@]}" --pg1-path=/drill/pgdata --log-level-console=warn
+    step wal-get bash -c 'list=$1 jobs=$2; shift 2; xargs -P "$jobs" -I{} "$@" {} /drill/wal/{} <"$list" || true' \
+        _ "$RUN/wal.list" "$PROCESS_MAX" "${get[@]}"
     while read -r wal; do
-        [[ -s /drill/wal/$wal ]] || "${PGBR[@]}" --pg1-path=/drill/pgdata --log-level-console=warn archive-get "$wal" "/drill/wal/$wal" ||
+        [[ -s /drill/wal/$wal ]] || "${get[@]}" "$wal" "/drill/wal/$wal" ||
             die "WAL gap: segment $wal is missing between the backup start $start and the newest WAL $max."
     done <"$RUN/wal.list"
     factn wal_segments "$(wc -l <"$RUN/wal.list")"
@@ -167,7 +169,8 @@ drill_mode() {
     printf '# Settings come from the command line.\n' >/drill/conf/postgresql.conf
     printf 'local all all trust\n' >/drill/conf/pg_hba.conf
     : >/drill/conf/pg_ident.conf
-    chown "$uid:$gid" /drill/conf/*
+    # archive-get wrote the WAL as root; Postgres reads it.
+    chown -R "$uid:$gid" /drill/conf /drill/wal
     # Hot standby needs these at or above the primary's values in pg_control.
     local -a gucs=()
     for name in max_connections max_worker_processes max_wal_senders max_prepared_xacts:max_prepared_transactions \
@@ -204,7 +207,6 @@ drill_mode() {
     (($(date -u -d "$target" +%s) - reached <= 3600)) ||
         die 'The last replayed commit is over an hour before the target. Check WAL archiving then.'
     read_all
-    fact checksums_note 'Checksums off: restore checks prove the bytes; the read proves tables open.'
 }
 pglog() { docker logs --tail 3 drill 2>&1 | tr '\n' ' ' | cut -c1-300; }
 sql() { docker exec -e PGOPTIONS="$PGOPTS" drill psql -X -A -t -q -h /drill/run -U "$DB_USER" -d "$1" -c "$2"; }
@@ -221,7 +223,7 @@ read_all() {
     while read -r db; do
         sql "$db" "select format('select %L, count(*) from %I.%I', n.nspname || '.' || c.relname, n.nspname, c.relname)
             from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r', 'm', 't')
-            and c.relpersistence <> 'u' and (c.relkind <> 'm' or c.relispopulated) order by c.relpages desc" >"$RUN/read.sql"
+            and c.relpersistence = 'p' and (c.relkind <> 'm' or c.relispopulated) order by c.relpages desc" >"$RUN/read.sql"
         # shellcheck disable=SC2016
         timeout "$(left)" xargs -d '\n' -P "$READ_JOBS" -I{} bash -c 'read_one "$0" "$1"' "$db" {} <"$RUN/read.sql" >>"$RUN/read.out" || true
     done <"$RUN/dbs"

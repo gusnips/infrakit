@@ -59,7 +59,10 @@ enters a command line or the console output. pgBackRest prints it as `<redacted>
 
 ### A user data wrapper
 
-Put the power-off first, before any download, so a stuck run still ends:
+Put the power-off first, before any download, so a stuck run still ends. `bootcmd` runs before
+`sysinit.target`, and `systemd-run` waits for the timer to start, so both units must drop their
+default dependencies or the boot hangs for good. `shutdown -h +180` does not work this early: the
+system bus is not up yet, so it fails. If the timer cannot be set, the line powers off at once:
 
 ```yaml
 #cloud-config
@@ -67,7 +70,7 @@ bootcmd:
   - [
       sh,
       -c,
-      "systemd-run --unit=hard-poweroff --on-active=180min /usr/bin/systemctl poweroff --force; shutdown -h +180; true",
+      "systemd-run --unit=hard-poweroff -p DefaultDependencies=no --timer-property=DefaultDependencies=no --on-active=180min /usr/bin/systemctl poweroff --force || systemctl poweroff --force",
     ]
 write_files:
   - path: /etc/pgbackrest-verify.conf
@@ -115,8 +118,10 @@ instance received.
    replayed commit is at or a little before it. The drill fails if that commit is more than an
    hour before the target.
 6. Counts the rows of every table, materialized view and TOAST table in every database, with
-   index scans off so every heap page is read. Unlogged tables are skipped: a physical backup does
-   not hold their data.
+   index scans off so every heap page is read. Only permanent tables count. Unlogged tables are
+   skipped because a physical backup does not hold their data. Temporary tables are skipped
+   because they belong to sessions that were open on the primary, and PostgreSQL refuses to read
+   them during recovery.
 
 The receipt records the backup label, the target, the time reached, how long each part took, the
 number of tables and rows, and whether page checksums are on. Without page checksums, the restore's
